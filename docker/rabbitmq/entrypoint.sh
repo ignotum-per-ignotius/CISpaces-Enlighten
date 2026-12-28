@@ -81,7 +81,9 @@ server_pid=$!
 
 ready=0
 for _ in $(seq 1 60); do
-    if rabbitmq-diagnostics -q ping >/dev/null 2>&1; then
+    # ping can succeed before the rabbit app is running. await_startup waits
+    # until list_users and password changes can run.
+    if rabbitmqctl await_startup >/dev/null 2>&1; then
         ready=1
         break
     fi

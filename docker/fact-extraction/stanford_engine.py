@@ -224,8 +224,13 @@ class StanfordOpenIE:
     def __init__(self, tagger_dir, parser_dir=None, model_jar=None):
         if not tagger_dir or not os.path.isdir(tagger_dir):
             raise RuntimeError("Stanford tagger directory is missing")
-        nltk.download("stopwords", quiet=True)
-        nltk.download("names", quiet=True)
+        # The image already stores these corpora. nltk.download still contacts
+        # the index server, which hangs when the container has no outbound HTTPS.
+        for corpus in ("stopwords", "names"):
+            try:
+                nltk.data.find("corpora/%s" % corpus)
+            except LookupError:
+                nltk.download(corpus, quiet=True)
         logger = logging.getLogger("cispaces.stanford_openie")
         if not logger.handlers:
             logger.addHandler(logging.NullHandler())

@@ -31,20 +31,48 @@ RUN apt-get update \
         'https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl' \
     && python -c 'import en_core_web_sm, spacy; spacy.load("en_core_web_sm")' \
     && python -c 'import nltk; nltk.download("stopwords", download_dir="/opt/stanford/nltk_data"); nltk.download("names", download_dir="/opt/stanford/nltk_data")' \
-    && mkdir -p /tmp/stanford \
-    && curl -fsSL -o /tmp/stanford/postagger.zip \
+    && rm -rf /var/lib/apt/lists/*
+
+# Archive.org drops long transfers. Resume the partial file; curl --retry
+# discards it. Then check the recorded hashes.
+# The 2016-10-31 parser zip ships stanford-parser.jar, not stanford-parser-3.7.0.jar.
+RUN --mount=type=cache,target=/tmp/stanford \
+    mkdir -p /tmp/stanford \
+    && download() { \
+         url="$1"; dest="$2"; expect="$3"; n=0; \
+         while [ "$n" -lt 40 ]; do \
+           n=$((n + 1)); \
+           if [ -f "$dest" ] && [ "$(stat -c%s "$dest")" = "$expect" ]; then return 0; fi; \
+           curl -fL --connect-timeout 30 --speed-time 60 --speed-limit 1000 \
+             -C - -o "$dest" "$url" || true; \
+           if [ -f "$dest" ]; then \
+             actual=$(stat -c%s "$dest"); \
+             if [ "$actual" = "$expect" ]; then return 0; fi; \
+             echo "download incomplete ${dest} ${actual}/${expect}; resume ${n}"; \
+           fi; \
+           sleep 5; \
+         done; \
+         echo "download failed ${dest}"; \
+         return 1; \
+       } \
+    && download \
         'https://web.archive.org/web/20170514005357id_/https://nlp.stanford.edu/software/stanford-postagger-full-2016-10-31.zip' \
-    && curl -fsSL -o /tmp/stanford/parser.zip \
+        /tmp/stanford/postagger.zip 128621640 \
+    && download \
         'https://web.archive.org/web/20170516192721id_/https://nlp.stanford.edu/software/stanford-parser-full-2016-10-31.zip' \
-    && curl -fsSL -o /tmp/stanford/stanford-english-corenlp-2016-10-31-models.jar \
+        /tmp/stanford/parser.zip 387475807 \
+    && download \
         'https://repo1.maven.org/maven2/edu/stanford/nlp/stanford-corenlp/3.7.0/stanford-corenlp-3.7.0-models-english.jar' \
+        /tmp/stanford/stanford-english-corenlp-2016-10-31-models.jar 1039006700 \
+    && echo 'd853cb55006ab78b9b2ee58d9c510205ba7ecaf596c45804c360a21b35854745  /tmp/stanford/postagger.zip' | sha256sum -c - \
+    && echo 'a019c3909c71ee83ec0ea63e669f8ac6b3bc3fe23b466726424db99697bb16de  /tmp/stanford/parser.zip' | sha256sum -c - \
     && unzip -q /tmp/stanford/postagger.zip -d /opt/stanford \
     && unzip -q /tmp/stanford/parser.zip -d /opt/stanford \
     && mv /tmp/stanford/stanford-english-corenlp-2016-10-31-models.jar \
         /opt/stanford/stanford-parser-full-2016-10-31/stanford-english-corenlp-2016-10-31-models.jar \
     && test -f /opt/stanford/stanford-postagger-full-2016-10-31/stanford-postagger-3.7.0.jar \
-    && test -f /opt/stanford/stanford-parser-full-2016-10-31/stanford-parser-3.7.0.jar \
-    && rm -rf /tmp/stanford /var/lib/apt/lists/* \
+    && test -f /opt/stanford/stanford-parser-full-2016-10-31/stanford-parser.jar \
+    && test -f /opt/stanford/stanford-parser-full-2016-10-31/stanford-english-corenlp-2016-10-31-models.jar \
     && useradd --system --home-dir /opt/fact-extraction --shell /usr/sbin/nologin factextract
 
 WORKDIR /opt/fact-extraction
